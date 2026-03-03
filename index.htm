@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PNG to JPG Professional Converter</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        :root { --primary: #2563eb; --success: #16a34a; --bg: #f8fafc; }
+        body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); padding: 40px 20px; color: #1e293b; }
+        .card { max-width: 900px; margin: auto; background: white; padding: 32px; border-radius: 12px; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); }
+        h2 { margin-top: 0; color: #0f172a; border-bottom: 2px solid #e2e8f0; padding-bottom: 10px; }
+        .controls { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0; align-items: center; }
+        input[type="file"] { padding: 8px; border: 1px dashed #cbd5e1; border-radius: 6px; flex-grow: 1; }
+        button { padding: 12px 24px; cursor: pointer; border: none; border-radius: 6px; font-weight: 600; transition: all 0.2s; }
+        #convertBtn { background: var(--primary); color: white; }
+        #convertBtn:hover { background: #1d4ed8; }
+        #convertBtn:disabled { background: #94a3b8; cursor: not-allowed; }
+        #downloadZipBtn { background: var(--success); color: white; display: none; }
+        #downloadZipBtn:hover { background: #15803d; }
+        .status-bar { padding: 12px; background: #f1f5f9; border-radius: 6px; margin-bottom: 20px; font-size: 14px; font-weight: 500; min-height: 20px; }
+        #result { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 16px; margin-top: 20px; }
+        .preview-item { background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px; text-align: center; overflow: hidden; }
+        .preview-item img { width: 100%; height: 100px; object-fit: cover; border-radius: 4px; margin-bottom: 8px; }
+        .preview-item span { font-size: 11px; color: #64748b; word-break: break-all; display: block; height: 1.2em; overflow: hidden; }
+    </style>
+</head>
+<body>
+
+<div class="card">
+    <h2>Batch PNG to JPG (Keep Resolution)</h2>
+    <p style="font-size: 14px; color: #64748b;">Chuyển đổi trực tiếp bằng trình duyệt. Không tải ảnh lên server, an toàn và bảo mật.</p>
+    
+    <div class="controls">
+        <input type="file" id="fileInput" accept="image/png" multiple>
+        <button id="convertBtn">Convert ngay</button>
+        <button id="downloadZipBtn">Tải file .ZIP</button>
+    </div>
+
+    <div id="status" class="status-bar">Sẵn sàng. Vui lòng chọn ảnh PNG...</div>
+    <div id="result"></div>
+</div>
+
+<script>
+    const fileInput = document.getElementById('fileInput');
+    const convertBtn = document.getElementById('convertBtn');
+    const downloadZipBtn = document.getElementById('downloadZipBtn');
+    const resultContainer = document.getElementById('result');
+    const statusText = document.getElementById('status');
+
+    let zip = null;
+
+    convertBtn.onclick = async () => {
+        const files = fileInput.files;
+        if (files.length === 0) return alert("Bạn chưa chọn ảnh nào!");
+
+        zip = new JSZip(); // Khởi tạo bộ nén mới
+        resultContainer.innerHTML = "";
+        downloadZipBtn.style.display = "none";
+        convertBtn.disabled = true;
+        
+        for (let i = 0; i < files.length; i++) {
+            statusText.innerText = `Đang xử lý ảnh ${i + 1}/${files.length}...`;
+            try {
+                await processImage(files[i]);
+            } catch (err) {
+                console.error("Lỗi xử lý file:", files[i].name, err);
+            }
+        }
+
+        statusText.innerText = `🎉 Đã xong! Tổng cộng ${files.length} ảnh.`;
+        convertBtn.disabled = false;
+        downloadZipBtn.style.display = "inline-block";
+    };
+
+    function processImage(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const img = new Image();
+                img.onload = function() {
+                    // Tạo canvas giữ nguyên resolution gốc
+                    const canvas = document.createElement('canvas');
+                    canvas.width = img.naturalWidth;
+                    canvas.height = img.naturalHeight;
+
+                    const ctx = canvas.getContext('2d');
+                    
+                    // Tạo nền trắng (Fix lỗi nền đen khi PNG trong suốt sang JPG)
+                    ctx.fillStyle = "#ffffff";
+                    ctx.fillRect(0, 0, canvas.width, canvas.height);
+                    
+                    // Vẽ ảnh gốc lên
+                    ctx.drawImage(img, 0, 0);
+
+                    // Chuyển sang định dạng Blob (Binary) thay vì Base64
+                    canvas.toBlob((blob) => {
+                        if (!blob) {
+                            reject(new Error("Lỗi tạo Blob"));
+                            return;
+                        }
+                        
+                        const newName = file.name.replace(/\.png$/i, '.jpg');
+                        
+                        // 1. Lưu vào ZIP
+                        zip.file(newName, blob);
+
+                        // 2. Hiển thị Preview (Dùng URL tạm thời)
+                        const previewUrl = URL.createObjectURL(blob);
+                        displayPreview(previewUrl, newName);
+                        
+                        resolve();
+                    }, 'image/jpeg', 0.92); // Chất lượng 92%
+                };
+                img.onerror = reject;
+                img.src = e.target.result;
+            };
+            reader.onerror = reject;
+            reader.readAsDataURL(file);
+        });
+    }
+
+    function displayPreview(url, fileName) {
+        const div = document.createElement('div');
+        div.className = 'preview-item';
+        div.innerHTML = `<img src="${url}"><span>${fileName}</span>`;
+        resultContainer.appendChild(div);
+    }
+
+    // Xử lý nén và tải ZIP
+    downloadZipBtn.onclick = async () => {
+        statusText.innerText = "Đang nén ZIP (vui lòng không đóng trình duyệt)...";
+        downloadZipBtn.disabled = true;
+        
+        const content = await zip.generateAsync({
+            type: "blob",
+            compression: "DEFLATE",
+            compressionOptions: { level: 6 } // Mức nén trung bình để cân bằng tốc độ/dung lượng
+        });
+        
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(content);
+        link.download = "images_converted.zip";
+        link.click();
+        
+        statusText.innerText = "Tải xuống hoàn tất!";
+        downloadZipBtn.disabled = false;
+    };
+</script>
+
+</body>
+</html>
